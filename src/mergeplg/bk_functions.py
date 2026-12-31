@@ -10,6 +10,25 @@ import scipy
 import xarray as xr
 
 
+def _point_geometry(ds_cmls, ds_gauges, discretization):
+    """Build just the selected sample per link and one point per gauge."""
+    if ds_cmls is None:
+        return calculate_gauge_midpoint(ds_gauges).data[:, :, None]
+
+    # Match the old middle index, including the upper sample for odd intervals.
+    samples = range(discretization + 1)
+    fraction = samples[len(samples) // 2] / discretization
+    points = np.empty((ds_cmls.cml_id.size, 2, 1))
+    for axis, coord in enumerate(("y", "x")):
+        start = ds_cmls[f"site_0_{coord}"].data
+        end = ds_cmls[f"site_1_{coord}"].data
+        points[:, axis, 0] = start + fraction * (end - start)
+
+    if ds_gauges is None:
+        return points
+    return np.vstack([points, calculate_gauge_midpoint(ds_gauges).data[:, :, None]])
+
+
 class OBKrigTree:
     """Ordinary block kriging interpolation using KDTree.
 
@@ -69,7 +88,9 @@ class OBKrigTree:
             If True, estimate observation uncertainty using withinblock variance,
             False (default) uses variogram nugget.
         """
-        if (ds_cmls is not None) and (ds_gauges is not None):
+        if full_line is False:
+            x0 = _point_geometry(ds_cmls, ds_gauges, discretization)
+        elif (ds_cmls is not None) and (ds_gauges is not None):
             # Get structured coordinates of CML and rain gauge
             x0_cml = calculate_cml_line(ds_cmls, discretization=discretization).data
             x0_gauge = calculate_gauge_midpoint(ds_gauges)
@@ -98,10 +119,6 @@ class OBKrigTree:
                 .transpose("id", "yx", "disc")
                 .data
             )
-
-        # Force interpolator to use only midpoint
-        if full_line is False:
-            x0 = x0[:, :, [int(x0.shape[2] / 2)]]
 
         # Number of observations
         n_obs = x0.shape[0]
@@ -322,7 +339,9 @@ class BKEDTree:
             If True, estimate observation uncertainty using withinblock variance,
             False (default) uses variogram nugget.
         """
-        if (ds_cmls is not None) and (ds_gauges is not None):
+        if full_line is False:
+            x0 = _point_geometry(ds_cmls, ds_gauges, discretization)
+        elif (ds_cmls is not None) and (ds_gauges is not None):
             # Get structured coordinates of CML and rain gauge
             x0_cml = calculate_cml_line(ds_cmls, discretization=discretization).data
             x0_gauge = calculate_gauge_midpoint(ds_gauges)
@@ -351,10 +370,6 @@ class BKEDTree:
                 .transpose("id", "yx", "disc")
                 .data
             )
-
-        # Force interpolator to use only midpoint
-        if full_line is False:
-            x0 = x0[:, :, [int(x0.shape[2] / 2)]]
 
         # Number of observations
         n_obs = x0.shape[0]

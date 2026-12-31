@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from mergeplg import bk_functions
@@ -72,6 +73,36 @@ def test_calculate_cml_line():
     ).data[0]
     assert (y == np.array([-1, 0, 1])).all()
     assert (x == np.array([0, 1, 2])).all()
+
+
+@pytest.mark.parametrize("tree", [bk_functions.OBKrigTree, bk_functions.BKEDTree])
+@pytest.mark.parametrize("discretization", [3, 8])
+def test_point_mode_skips_full_lines(tree, discretization, monkeypatch):
+    # Keep the same sample even for odd numbers of intervals.
+    line = bk_functions.calculate_cml_line(ds_cmls, discretization).data
+    points = np.vstack(
+        [
+            line[:, :, line.shape[2] // 2],
+            bk_functions.calculate_gauge_midpoint(ds_gauges),
+        ]
+    )
+
+    def unexpected_line(*_args, **_kwargs):
+        pytest.fail("Point mode should not build full CML lines")
+
+    monkeypatch.setattr(bk_functions, "calculate_cml_line", unexpected_line)
+    result = tree(
+        variogram=lambda distance: distance,
+        y_grid=np.array([1.0]),
+        x_grid=np.array([2.0]),
+        ds_cmls=ds_cmls,
+        ds_gauges=ds_gauges,
+        discretization=discretization,
+        full_line=False,
+    )
+    np.testing.assert_allclose(
+        result.var_line_point[0], np.linalg.norm(points - [1, 2], axis=1)
+    )
 
 
 def test_block_points_to_lengths():
